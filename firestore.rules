@@ -1,0 +1,91 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return request.auth.uid == userId;
+    }
+    
+    function hasRole(role) {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == role;
+    }
+    
+    function isAdmin() {
+      return hasRole('admin');
+    }
+    
+    function isHR() {
+      return hasRole('hr');
+    }
+
+    // USERS Collection
+    match /users/{userId} {
+      // Users can read/write their own profile
+      // Admins and HR can read all profiles (for listing employees)
+      allow read: if isAuthenticated() && (isOwner(userId) || isAdmin() || isHR());
+      // Owner can write, OR Admin/HR can write (to create/update employees)
+      allow write: if isAuthenticated() && (isOwner(userId) || isAdmin() || isHR());
+      // Admin might need write access to change roles, but for now we keep it simple
+    }
+
+    // LEAVE REQUESTS Collection
+    match /leave_requests/{requestId} {
+      // Users can read their own requests
+      // Admins/HR can read all
+      allow read: if isAuthenticated() && (resource.data.user_id == request.auth.uid || isAdmin() || isHR());
+      
+      // Users can create requests (must set their own ID)
+      allow create: if isAuthenticated() && request.resource.data.user_id == request.auth.uid;
+      
+      // Only HR/Admin can update status (approve/reject)
+      allow update: if isAuthenticated() && (isAdmin() || isHR());
+    }
+
+    // SALARY SLIPS Collection
+    match /salary_slips/{slipId} {
+      // Users can read their own slips
+      allow read: if isAuthenticated() && (resource.data.employee_id == request.auth.uid || isAdmin() || isHR());
+      
+      // Only HR/Admin can generate slips
+      allow write: if isAuthenticated() && (isAdmin() || isHR());
+    }
+
+    // REVIEWS Collection
+    match /reviews/{reviewId} {
+      // Users can read their own reviews
+      allow read: if isAuthenticated() && (resource.data.employee_id == request.auth.uid || isAdmin() || isHR());
+      
+      // Only Admin/HR can write reviews
+      allow write: if isAuthenticated() && (isAdmin() || isHR());
+    }
+
+    // DOCUMENTS Collection
+    match /documents/{docId} {
+      // Users can read their own docs
+      allow read: if isAuthenticated() && (resource.data.user_id == request.auth.uid || isAdmin() || isHR());
+      
+      // Users can upload their own docs
+      allow create: if isAuthenticated() && request.resource.data.user_id == request.auth.uid;
+      
+      // Admins/HR can delete
+      allow delete: if isAuthenticated() && (isAdmin() || isHR());
+    }
+    
+    // PROFILES Collection (if used separately from users)
+    match /attendance/{recordId} {
+      allow read: if isAuthenticated() && (resource.data.user_id == request.auth.uid || isAdmin() || isHR());
+      allow create: if isAuthenticated() && request.resource.data.user_id == request.auth.uid;
+      allow update: if isAuthenticated() && (resource.data.user_id == request.auth.uid || isAdmin() || isHR());
+    }
+    
+    match /profiles/{userId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() && isOwner(userId);
+    }
+  }
+}
